@@ -4,9 +4,19 @@ Asks Gemini's web app (gemini.google.com) signed out, over plain HTTP with a bro
 or a file of them, many at once from this machine's address and through proxies. It uses the app's own interface, not
 an API Google offers, so it can change without notice.
 
-Needs Linux or macOS, Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+Needs Linux or macOS, Python 3.11+ and [uv](https://docs.astral.sh/uv/). uv downloads a suitable Python by itself when
+the machine has none.
 
 ## Install
+
+uv, if it isn't installed yet (into `~/.local/bin`, no sudo; `brew install uv` also works on macOS):
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source $HOME/.local/bin/env   # uv on the PATH in this shell; new shells have it already
+```
+
+The runner:
 
 ```bash
 git clone https://github.com/mahmudvibecoding/gemini.git
