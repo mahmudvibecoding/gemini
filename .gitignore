@@ -1,0 +1,5 @@
+__pycache__/
+vpn_proxies.txt
+vpn_proxies.txt.tmp
+worked-proxies/
+*.jsonl
