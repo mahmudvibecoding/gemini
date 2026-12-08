@@ -1,5 +1,7 @@
+.venv/
 __pycache__/
-vpn_proxies.txt
-vpn_proxies.txt.tmp
-worked-proxies/
+*.egg-info/
+dist/
 *.jsonl
+*.worked
+*.worked.*

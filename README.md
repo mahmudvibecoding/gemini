@@ -1,72 +1,90 @@
 # gemini
 
-Asks Gemini's own web app (gemini.google.com) many questions at once: signed out, over plain HTTP with a Chrome TLS
-fingerprint (curl_cffi), from this machine's address and through local proxies. It uses the app's internal interface,
-not an API Google offers, so it can change without notice.
+Asks Gemini's web app (gemini.google.com) signed out, over plain HTTP with a browser's TLS fingerprint: one question,
+or a file of them, many at once from this machine's address and through proxies. It uses the app's own interface, not
+an API Google offers, so it can change without notice.
 
-| File | What it does |
-|---|---|
-| `gemini.py` | The app's page and request, and reading a streamed answer (rich blocks, Gemini's error texts) |
-| `bulk.py` | The runner: worker processes, sessions, proxy tests, retries, a stop on low memory, a progress line every 2 s |
-| `project.py` | The database URL, and the list of local proxies (every `127.1.x.1` port sing-box listens on) |
-| `probe.py` | Times one short question through each proxy given on stdin |
+Needs Linux or macOS, Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
-## Running
-
-Linux (it reads `/proc` and runs `ss`), PostgreSQL, and Python with `curl_cffi`, `uvloop` and `psycopg`.
-
-A job is a subclass of `bulk.Job` in a module the worker processes can import (see `Job` in bulk.py): `count`, `load`
-(a worker's next page of questions), `save`, and `keep`, which can return `None` to ask again (an answer that isn't
-JSON, say).
-
-```python
-# capitals.py
-import json
-
-import bulk
-
-COUNTRIES = ["France", "Japan", "Peru"]
-
-
-class Capitals(bulk.Job):
-    def count(self, conn):
-        return len(COUNTRIES)
-
-    async def load(self, conn, share, shares, after, page):
-        rows = [(n, country, f"Answer with one word: what is the capital of {country}?")
-                for n, country in enumerate(COUNTRIES) if (after is None or n > after) and n % shares == share]
-        return rows[:page]
-
-    def save(self, rows):
-        with open("answers.jsonl", "a") as out:
-            out.writelines(json.dumps({"key": key, "answer": answer}) + "\n" for key, answer in rows)
-```
-
-```python
-# run_capitals.py
-import sys
-
-import bulk
-import capitals
-
-if __name__ == "__main__":  # the worker processes import this file too
-    bulk.run(capitals.Capitals(), sys.argv[1] if len(sys.argv) > 1 else None)
-```
+## Install
 
 ```bash
-python project.py          # lists the local proxies in vpn_proxies.txt (none: this machine's address only)
-python -u run_capitals.py  # every question; a number asks only that many, for a trial
+git clone https://github.com/mahmudvibecoding/gemini.git
+cd gemini
+uv sync
 ```
 
-Settings, from the environment:
+Without uv: `pip install .` in a virtual environment, then the same commands without `uv run`.
 
-| Variable | Default | What it sets |
+## One question
+
+```bash
+uv run gemini ask "What is the capital of France?"
+uv run gemini ask --json "List three primary colours as a JSON array"
+uv run gemini ask --proxy socks5h://127.0.0.1:1080 "What is the capital of France?"
+cat prompt.txt | uv run gemini ask -
+```
+
+## A file of questions
+
+```bash
+uv run gemini run questions.txt answers.jsonl
+```
+
+- `questions.txt`: a question a line; its id is the line's number.
+- `questions.jsonl`: JSON lines, `{"id": "q1", "prompt": "..."}`; without `id`, the line's number.
+- `answers.jsonl`: JSON lines, `{"id": "q1", "answer": "..."}`, appended every 2 s. A question answered there isn't
+  asked again: Ctrl+C stops a run, and the same command goes on from where it stopped.
+
+A line every 2 s shows the answers kept, how fast, the questions in flight, Gemini's error texts, timeouts and refusals.
+Each request gets 60 s to connect, ends if its answer stalls for 60 s (`--timeout`), and takes 90 s at most
+(`--max-time`). A question without an answer is asked again at the end, up to `--tries` times. Once the run is in its
+tail (all that's left is in flight or waits to be asked again, or it's the last 2%) and nothing comes back for 30 s
+(`--tail`), it's cut there and what's left is asked once more with fresh sessions; anything still left is asked by the
+next run.
+
+Answers that must be JSON, kept parsed (an answer that doesn't parse is asked again):
+
+```bash
+uv run gemini run questions.jsonl answers.jsonl --json
+```
+
+A short trial first:
+
+```bash
+uv run gemini run questions.jsonl answers.jsonl --limit 100
+```
+
+## Proxies
+
+A proxy URL a line: `socks5h://host:port`, `socks5://user:pass@host:port`, `http://host:port`.
+
+```bash
+uv run gemini run questions.jsonl answers.jsonl --proxies proxies.txt
+uv run gemini run questions.jsonl answers.jsonl --proxies proxies.txt --sessions 0   # proxies only
+uv run gemini probe proxies.txt   # one short question through each proxy, timed
+```
+
+Each proxy is tested with a one-word question while the run goes on, and the ones Gemini answers through join it. The
+ones that worked are kept in `proxies.txt.worked` and tested first by the next run.
+
+## Options of `run`
+
+| Option | Default | What it sets |
 |---|---|---|
-| `DATABASE_URL` | `host=/var/run/postgresql` | the database (the run connects even if the job doesn't read it) |
-| `GEMINI_SESSIONS` | 2,000 | sessions from this machine's address; 0 leaves it out |
-| `GEMINI_MAX_PROXIES` | no cap | sessions through proxies |
-| `GEMINI_PER_SESSION` | 4 | questions in flight on a session |
-| `GEMINI_IN_FLIGHT` | 40,000 | questions in flight in all |
-| `GEMINI_PROCESSES` | cores − 2 | worker processes |
-| `GEMINI_TIMEOUT` | 60 | seconds an answer may take |
-| `GEMINI_MIN_AVAILABLE_GB` | 10 | available memory below which the run stops |
+| `--sessions` | 2000 | sessions from this machine's address; 0: proxies only |
+| `--proxies` | none | a file of proxies |
+| `--max-proxies` | every one that works | sessions through proxies at most |
+| `--per-session` | 4 | questions in flight on a session |
+| `--in-flight` | 40000 | questions in flight in all |
+| `--processes` | cores − 2 | worker processes |
+| `--timeout` | 60 | seconds to connect, and the longest pause in an answer |
+| `--max-time` | 90 | seconds a request may take in all; 0: no limit |
+| `--tries` | 3 | asks a question gets in a run |
+| `--min-memory` | 4 | GB of available memory below which the run stops (Linux) |
+| `--tail` | 30 | seconds with nothing back in the run's tail before it's cut; 0: never cut |
+| `--json` | off | answers must be JSON |
+| `--limit` | all | ask only this many |
+
+Gemini serves one address about 1,400 short answers a second and queues the rest: past that, more speed comes from
+proxies.
