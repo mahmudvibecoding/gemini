@@ -3,6 +3,7 @@ name = "gemini-runner"
 version = "0.1.0"
 description = "Ask Gemini's web app, signed out: one question, or many at once from this machine and through proxies"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = ["curl_cffi>=0.16.3", "uvloop>=0.23.0"]
 
