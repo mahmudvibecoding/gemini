@@ -1,6 +1,6 @@
 # Notes from running Gemini at scale
 
-Information from the team's runs with this runner on the A40 server: measurements, settings that worked, how Gemini
+Information from the runs with this runner on the A40 server so far: measurements, settings that worked, how Gemini
 behaves, and what went wrong. The commands are in README.md.
 
 ## The route
